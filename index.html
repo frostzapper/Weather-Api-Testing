@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en" data-sky-ink="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="A calm, ambient single-page weather experience that greets you for your location's local time and adapts its sky and weather effects to live conditions.">
+  <meta name="theme-color" content="#F4F5F7">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230F1216'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23A9C6E8' stroke-width='2.2'/%3E%3Cpath d='M16 5v2.5M16 24.5V27M5 16h2.5M24.5 16H27' stroke='%23A9C6E8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <title>Atmosphere — Ambient Greeting &amp; Live Weather</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&family=Space+Grotesk:wght@500&family=Space+Mono&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&family=Space+Grotesk:wght@500&family=Space+Mono&display=swap" rel="stylesheet"></noscript>
+</head>
+<body class="antialiased">
+
+  <div class="relative min-h-screen w-full overflow-x-clip flex flex-col items-center justify-center px-gutter-md py-section sm:p-page-margin">
+
+    <!-- Ambient Weather & Sky Background Layer -->
+    <div
+      id="weather-backdrop"
+      aria-hidden="true"
+      class="pointer-events-none fixed inset-0 z-0 opacity-0 transition-opacity duration-weather-enter ease-weather-enter"
+    >
+      <div id="weather-tint" class="absolute inset-0"></div>
+      <canvas id="weather-canvas" class="relative block w-full h-full"></canvas>
+    </div>
+
+    <!-- Top Bar: Location (left) & Time Slider Trigger (right) -->
+    <header class="fixed top-gutter-sm left-gutter-sm right-gutter-sm sm:top-gutter-lg sm:left-gutter-lg sm:right-gutter-lg z-20 flex items-start justify-between gap-gutter-sm pointer-events-none">
+
+      <!-- Location & City Search -->
+      <div id="location-control" class="relative pointer-events-auto max-w-[calc(100%-3.75rem)]">
+        <button
+          id="location-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="city-search-panel"
+          class="location-pill ambient-btn inline-flex items-center gap-gutter-sm min-h-[44px] px-gutter-sm font-label text-label-lg max-w-full"
+          data-pill-expanded="false"
+        >
+          <span class="w-4 h-4 shrink-0 muted-ink location-pill-icon" aria-hidden="true" data-icon="location"></span>
+          <span id="location-label" class="location-pill-text truncate">Locating…</span>
+          <span class="w-4 h-4 shrink-0 muted-ink location-pill-search" aria-hidden="true" data-icon="search"></span>
+        </button>
+
+        <!-- Expandable City Search Panel -->
+        <div
+          id="city-search-panel"
+          hidden
+          class="ambient-panel absolute top-12 left-0 w-[min(20rem,calc(100vw-2rem))] rounded-md p-gutter-md z-30"
+        >
+          <form id="city-search-form" role="search" novalidate class="flex flex-col gap-gutter-sm">
+            <label for="city-search-input" class="sr-only">Search for a city</label>
+            <div class="flex items-center gap-gutter-xs">
+              <input
+                id="city-search-input"
+                type="search"
+                autocomplete="off"
+                placeholder="Search city…"
+                aria-autocomplete="list"
+                aria-controls="city-search-results"
+                aria-expanded="false"
+                class="ambient-input flex-1 min-w-0 h-10 px-gutter-sm rounded-sm font-body text-body-md"
+              >
+              <button
+                id="city-search-submit"
+                type="submit"
+                class="ambient-btn min-h-[40px] min-w-[44px] px-gutter-sm font-label text-label-sm"
+              >Go</button>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <button
+                id="use-location-btn"
+                type="button"
+                class="ambient-btn inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-xs text-label-sm font-label accent-ink"
+              >
+                <span class="w-3.5 h-3.5" aria-hidden="true" data-icon="my-location"></span>
+                <span>Use my location</span>
+              </button>
+              <span id="search-feedback" aria-live="polite" class="text-label-sm font-label muted-ink"></span>
+            </div>
+          </form>
+
+          <ul
+            id="city-search-results"
+            role="listbox"
+            aria-label="Matching cities"
+            hidden
+            class="mt-gutter-sm pt-gutter-xs max-h-56 overflow-y-auto flex flex-col gap-gutter-xs panel-divider"
+          ></ul>
+        </div>
+      </div>
+
+      <!-- Time Slider Trigger (sun button, top right) -->
+      <div id="time-slider-control" class="relative pointer-events-auto">
+        <button
+          id="time-slider-toggle"
+          type="button"
+          aria-label="Open hourly forecast time slider"
+          aria-expanded="false"
+          aria-controls="time-slider-panel"
+          class="ambient-btn inline-flex items-center justify-center w-11 h-11"
+        >
+          <span class="w-5 h-5" aria-hidden="true" data-icon="sun"></span>
+        </button>
+
+        <!-- Time Slider Popover -->
+        <div
+          id="time-slider-panel"
+          hidden
+          class="ambient-panel absolute top-12 right-0 w-[min(19rem,calc(100vw-2rem))] rounded-md p-gutter-md z-30 flex flex-col gap-gutter-sm"
+        >
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <label for="forecast-slider" class="font-label text-label-lg">Hourly forecast</label>
+            <span id="slider-offset-label" class="font-mono text-label-sm tabular-nums accent-ink">Now</span>
+          </div>
+
+          <input
+            id="forecast-slider"
+            type="range"
+            min="0"
+            max="12"
+            step="0.1"
+            value="0"
+            aria-label="Forecast hour offset from now up to 12 hours ahead"
+            class="ambient-slider w-full"
+          >
+
+          <div class="flex items-center justify-between font-mono text-label-sm tabular-nums muted-ink">
+            <span>Now</span>
+            <span id="slider-time-readout">--:--</span>
+            <span>+12h</span>
+          </div>
+
+          <div id="slider-status-row" class="flex items-center justify-between gap-gutter-sm pt-gutter-xs panel-divider">
+            <span id="slider-forecast-note" class="font-body text-label-sm muted-ink">Showing live weather</span>
+            <button
+              id="slider-back-to-now"
+              type="button"
+              hidden
+              class="ambient-btn min-h-[36px] px-gutter-xs font-label text-label-sm accent-ink underline underline-offset-2"
+            >Back to now</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Centered Greeting & Readings Lockup -->
+    <main class="relative z-10 flex flex-col items-center justify-center text-center gap-gutter-lg max-w-3xl w-full">
+
+      <!-- Mode Indicator (Forecast or Preview — never both) -->
+      <div
+        id="mode-banner"
+        hidden
+        role="note"
+        class="inline-flex flex-wrap items-center justify-center gap-x-gutter-sm gap-y-gutter-xs max-w-full font-label text-label-sm accent-ink"
+      >
+        <span id="mode-label"></span>
+        <button
+          id="mode-reset-btn"
+          type="button"
+          class="ambient-btn min-h-[36px] px-gutter-xs underline underline-offset-2 font-label text-label-sm"
+        ></button>
+      </div>
+
+      <!-- Greeting Heading -->
+      <h1
+        id="greeting-text"
+        class="font-display text-display-lg-mobile md:text-display-lg text-balance"
+      >Good day</h1>
+
+      <!-- Temperature Button (°C/°F toggle), Local Time & Weather Icon -->
+      <div class="flex flex-wrap items-center justify-center gap-x-gutter-md gap-y-gutter-xs min-h-[44px] md:min-h-[48px]">
+        <button
+          id="temperature-button"
+          type="button"
+          aria-label="Switch temperature unit"
+          class="ambient-btn font-mono text-mono-lg-mobile md:text-mono-lg tabular-nums min-h-[44px] px-gutter-xs"
+        >--°</button>
+        <span
+          id="weather-icon"
+          role="img"
+          aria-label="Loading weather"
+          class="inline-flex items-center justify-center w-7 h-7 md:w-10 md:h-10 shrink-0"
+        ></span>
+        <span
+          id="local-time-text"
+          class="font-mono text-title-md md:text-mono-lg-mobile tabular-nums muted-ink"
+          aria-label="Local time"
+          hidden
+        >--:--</span>
+      </div>
+
+      <!-- Readings Row: Condition label, Wind (icon + speed + arrow), Humidity (icon + %) -->
+      <div
+        id="weather-readings"
+        aria-live="polite"
+        hidden
+        class="flex flex-wrap items-center justify-center gap-x-gutter-md gap-y-gutter-xs font-body text-body-md muted-ink max-w-xl"
+      >
+        <span id="weather-condition-text"></span>
+
+        <span class="inline-flex items-center gap-gutter-xs tabular-nums" id="wind-reading">
+          <span class="w-4 h-4 shrink-0" role="img" aria-label="Wind speed" data-icon="wind"></span>
+          <span id="wind-speed-text"></span>
+          <span
+            id="wind-arrow"
+            role="img"
+            aria-label="Wind direction"
+            class="inline-flex items-center justify-center w-4 h-4 shrink-0 transition-transform duration-theme-shift ease-theme-shift"
+            data-icon="arrow-up"
+          ></span>
+        </span>
+
+        <span class="inline-flex items-center gap-gutter-xs tabular-nums" id="humidity-reading">
+          <span class="w-4 h-4 shrink-0" role="img" aria-label="Relative humidity" data-icon="droplet"></span>
+          <span id="humidity-text"></span>
+        </span>
+      </div>
+
+      <!-- Thunderstorm Audio Control (visible only during codes 95, 96, 99) -->
+      <button
+        id="storm-sound-btn"
+        type="button"
+        hidden
+        aria-pressed="false"
+        style="display: none;"
+        class="ambient-btn inline-flex items-center gap-gutter-xs min-h-[44px] px-gutter-sm font-label text-label-sm accent-ink"
+      >
+        <span id="storm-sound-icon" class="w-4 h-4 shrink-0" aria-hidden="true"></span>
+        <span id="storm-sound-label">Enable sound</span>
+      </button>
+
+      <!-- Status / Error / Retry Inline Notice -->
+      <div
+        id="status-panel"
+        hidden
+        role="status"
+        aria-live="polite"
+        class="flex flex-col items-center gap-gutter-xs max-w-md"
+      >
+        <p id="status-message" class="font-body text-body-md"></p>
+        <div class="flex flex-wrap items-center justify-center gap-gutter-sm">
+          <button
+            id="retry-btn"
+            type="button"
+            hidden
+            class="ambient-btn min-h-[44px] px-gutter-sm font-label text-label-sm underline underline-offset-2"
+          >Retry</button>
+          <button
+            id="open-search-btn"
+            type="button"
+            hidden
+            class="ambient-btn min-h-[44px] px-gutter-sm font-label text-label-sm accent-ink underline underline-offset-2"
+          >Search city</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Bar: Settings Button (bottom left) & Open-Meteo Credit (bottom center) -->
+    <div id="settings-control" class="fixed bottom-gutter-sm left-gutter-sm sm:bottom-gutter-lg sm:left-gutter-lg z-20">
+      <button
+        id="settings-toggle"
+        type="button"
+        aria-label="Open settings"
+        aria-expanded="false"
+        aria-controls="settings-panel"
+        class="ambient-btn inline-flex items-center justify-center w-11 h-11"
+      >
+        <span class="w-5 h-5" aria-hidden="true" data-icon="settings"></span>
+      </button>
+
+      <!-- Settings & Preview Popover -->
+      <div
+        id="settings-panel"
+        hidden
+        role="dialog"
+        aria-label="Settings and weather preview"
+        class="ambient-panel absolute bottom-12 left-0 w-[min(21rem,calc(100vw-2rem))] max-h-[calc(100vh-6rem)] overflow-y-auto rounded-md p-gutter-md z-30 flex flex-col gap-gutter-md text-left"
+      >
+        <!-- Testing Controls -->
+        <section class="flex flex-col gap-gutter-sm" aria-label="Testing">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span class="font-label text-label-lg">Testing</span>
+            <button
+              id="settings-back-to-live"
+              type="button"
+              hidden
+              class="ambient-btn min-h-[36px] px-gutter-xs font-label text-label-sm accent-ink underline underline-offset-2"
+            >Back to live</button>
+          </div>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm muted-ink">Condition (WMO code)</span>
+            <select
+              id="preview-condition"
+              class="ambient-input h-10 px-gutter-sm rounded-sm font-body text-body-md"
+            ></select>
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="flex items-center justify-between font-label text-label-sm muted-ink">
+              <span>Temperature</span>
+              <span id="preview-temp-value" class="font-mono tabular-nums">14°C</span>
+            </span>
+            <input
+              id="preview-temp"
+              type="range"
+              min="-20"
+              max="45"
+              step="1"
+              value="14"
+              class="ambient-slider w-full"
+            >
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="flex items-center justify-between font-label text-label-sm muted-ink">
+              <span>Time of day</span>
+              <span id="preview-hour-value" class="font-mono tabular-nums">14:00</span>
+            </span>
+            <input
+              id="preview-hour"
+              type="range"
+              min="0"
+              max="23"
+              step="1"
+              value="14"
+              aria-label="Hour of day (0-23)"
+              class="ambient-slider w-full"
+            >
+          </label>
+
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <label for="settings-sound-btn" class="font-label text-label-sm muted-ink">Sound</label>
+            <button
+              id="settings-sound-btn"
+              type="button"
+              aria-pressed="false"
+              class="ambient-btn min-h-[36px] min-w-[44px] px-gutter-xs font-label text-label-sm underline underline-offset-2"
+            >Off</button>
+          </div>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="flex items-center justify-between font-label text-label-sm muted-ink">
+              <span>Wind speed</span>
+              <span id="preview-wind-speed-value" class="font-mono tabular-nums">14 km/h</span>
+            </span>
+            <input
+              id="preview-wind-speed"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="14"
+              class="ambient-slider w-full"
+            >
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="flex items-center justify-between font-label text-label-sm muted-ink">
+              <span>Wind from</span>
+              <span id="preview-wind-dir-value" class="font-mono tabular-nums">250°</span>
+            </span>
+            <input
+              id="preview-wind-dir"
+              type="range"
+              min="0"
+              max="359"
+              step="5"
+              value="250"
+              class="ambient-slider w-full"
+            >
+          </label>
+        </section>
+      </div>
+    </div>
+
+    <!-- Bottom Center: Required Open-Meteo Attribution -->
+    <footer class="fixed bottom-gutter-md left-16 right-16 sm:bottom-gutter-lg z-10 flex items-center justify-center text-center font-label text-label-sm muted-ink pointer-events-none">
+      <span class="pointer-events-auto">
+        Weather data by
+        <a
+          href="https://open-meteo.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="underline underline-offset-2 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 rounded-sm"
+        >Open-Meteo</a>
+      </span>
+    </footer>
+
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

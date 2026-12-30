@@ -1,0 +1,13 @@
+node_modules/
+.agents/
+dist/
+.vite/
+*.local
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+lighthouse-*.json
+lighthouse-*.html
+HANDOFF.md
