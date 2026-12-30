@@ -2,7 +2,7 @@
 
 An interactive weather page that greets you and dynamically changes its appearance based on your local weather. Made as a side project on APIs (particularly Open-Meteo Forecast & Geocoding as well as BigDataCloud Reverse Geocoding)
 
-**Try it here:** https://frostzapper.github.io/Api-Testing/
+**Try it [here](https://frostzapper.github.io/Weather-Api-Testing/)**
 
 ## Run it locally
 
