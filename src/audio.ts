@@ -1,8 +1,4 @@
-/**
- * Comprehensive Web Audio API engine for weather sounds.
- * Generates ambient rain loops and thunder without external audio files.
- * Waits for user gesture before starting audio context.
- */
+/** Rain and thunder are generated in the browser from filtered noise. */
 export class WeatherAudioEngine {
   private context: AudioContext | null = null;
   private enabled = false;
@@ -24,18 +20,10 @@ export class WeatherAudioEngine {
         typeof (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext === 'function');
   }
 
-  isEnabled(): boolean {
-    return this.enabled;
-  }
-
   hasUserGesture(): boolean {
     return this.userGestureReceived;
   }
 
-  /**
-   * Mark that user gesture has been received.
-   * This allows audio context to be created and started.
-   */
   notifyUserGesture(): void {
     this.userGestureReceived = true;
     if (this.enabled && this.context?.state === 'suspended') {
@@ -56,7 +44,7 @@ export class WeatherAudioEngine {
       return false;
     }
 
-    // Don't try to create or resume context until user gesture
+    // Wait for a user gesture before starting the audio context.
     if (!this.userGestureReceived) {
       return true;
     }
@@ -87,8 +75,8 @@ export class WeatherAudioEngine {
   }
 
   /**
-   * Set rain intensity level (0 = no rain, 1 = light, 2 = moderate, 3 = heavy).
-   * Smoothly fades between levels.
+    * Rain ranges from 0 (silent) to 3 (heavy).
+    * Fade between levels to avoid abrupt changes in volume.
    */
   setRainIntensity(level: number): void {
     if (!this.enabled || !this.userGestureReceived || !this.isSupported()) {
@@ -97,7 +85,6 @@ export class WeatherAudioEngine {
 
     this.targetRainIntensity = Math.max(0, Math.min(3, level));
     
-    // Start fade transition
     if (this.rainFadeInterval !== null) {
       window.clearInterval(this.rainFadeInterval);
     }
@@ -118,7 +105,6 @@ export class WeatherAudioEngine {
   private startRainLoop(): void {
     if (!this.enabled || !this.userGestureReceived) return;
 
-    // Stop existing rain if any
     this.stopRain();
 
     let ctx: AudioContext;
@@ -132,38 +118,33 @@ export class WeatherAudioEngine {
       return;
     }
 
-    // Generate rain noise buffer (3 seconds loop)
+    // Reuse a short noise loop so rain can play continuously.
     const duration = 3;
     const sampleRate = ctx.sampleRate;
     const frameCount = Math.floor(sampleRate * duration);
     const buffer = ctx.createBuffer(2, frameCount, sampleRate);
     
-    // Brown noise with high-pass filtering for rain texture
+    // Brown noise gives the rain a softer sound.
     for (let channel = 0; channel < 2; channel++) {
       const data = buffer.getChannelData(channel);
       let lastOut = 0;
       for (let i = 0; i < frameCount; i++) {
         const white = Math.random() * 2 - 1;
-        // Brown noise
         lastOut = (lastOut + 0.02 * white) / 1.02;
-        // Add some texture variation
         const texture = Math.sin(i * 0.003 + channel) * 0.15;
         data[i] = lastOut * 2.5 + texture;
       }
     }
 
-    // Create looping source
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
 
-    // Filter for rain character
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = 2200;
     filter.Q.value = 0.8;
 
-    // Gain for volume control
     const gain = ctx.createGain();
     gain.gain.value = 0;
 
@@ -196,7 +177,6 @@ export class WeatherAudioEngine {
       const elapsed = Date.now() - startTime;
       const progress = Math.min(1, elapsed / durationMs);
       
-      // Smooth easing
       const eased = progress < 0.5 
         ? 2 * progress * progress 
         : 1 - Math.pow(-2 * progress + 2, 2) / 2;
@@ -204,16 +184,14 @@ export class WeatherAudioEngine {
       const currentLevel = startLevel + (targetLevel - startLevel) * eased;
       this.currentRainIntensity = currentLevel;
       
-      // Map intensity to gain (0 = silent, 1 = 0.08, 2 = 0.15, 3 = 0.25)
       const volume = currentLevel === 0 ? 0 : 0.03 + currentLevel * 0.075;
       
       if (this.rainGain) {
         this.rainGain.gain.value = volume;
       }
 
-      // Update filter frequency based on intensity
       if (this.rainFilter && currentLevel > 0) {
-        // Heavier rain has lower frequency (more bass)
+        // Lower the cutoff for heavier rain.
         const frequency = 2800 - currentLevel * 400;
         this.rainFilter.frequency.value = frequency;
       }
@@ -224,7 +202,6 @@ export class WeatherAudioEngine {
           this.rainFadeInterval = null;
         }
         
-        // Stop rain completely if faded to zero
         if (targetLevel === 0) {
           this.stopRain();
         }
@@ -291,7 +268,7 @@ export class WeatherAudioEngine {
       return;
     }
 
-    // Vary thunder characteristics for variety
+    // Vary the pitch and duration so successive claps sound different.
     const variation = Math.floor(Math.random() * 3);
     let duration: number;
     let startFreq: number;
@@ -319,7 +296,7 @@ export class WeatherAudioEngine {
     const buffer = ctx.createBuffer(1, frameCount, sampleRate);
     const channel = buffer.getChannelData(0);
 
-    // Generate soft brown noise for a warm, distant thunder rumble
+    // Brown noise gives thunder its low rumble.
     let lastOut = 0;
     for (let i = 0; i < frameCount; i++) {
       const white = Math.random() * 2 - 1;
@@ -330,7 +307,7 @@ export class WeatherAudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
 
-    // Low-pass filter sweeps down as the distant rumble fades away
+    // Drop the cutoff as the rumble fades.
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     const startTime = ctx.currentTime;
@@ -374,9 +351,6 @@ export class WeatherAudioEngine {
     }
   }
 
-  /**
-   * Stop all audio (rain and thunder).
-   */
   stopAllAudio(): void {
     this.stopRain();
     this.clearPendingThunderTimer();
@@ -394,18 +368,12 @@ export class WeatherAudioEngine {
     this.activeNodes.clear();
   }
 
-  /**
-   * Pause audio when tab is hidden.
-   */
   pause(): void {
     if (this.context && this.context.state === 'running') {
       void this.context.suspend();
     }
   }
 
-  /**
-   * Resume audio when tab is visible again.
-   */
   resume(): void {
     if (this.enabled && this.userGestureReceived && this.context && this.context.state === 'suspended') {
       void this.context.resume();
@@ -421,6 +389,3 @@ export class WeatherAudioEngine {
     }
   }
 }
-
-// Export alias for backward compatibility
-export const ThunderAudioEngine = WeatherAudioEngine;

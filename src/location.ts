@@ -80,7 +80,7 @@ export async function resolveLocationLabel(
     const data = await reverseGeocode(coords, { ...options, timeoutMs: 6_000 });
     return formatReverseGeocodeLabel(data);
   } catch {
-    // Gracefully fall back if reverse geocoding is slow or fails; weather still works
+    // A failed place lookup shouldn't prevent the forecast from loading.
     return `${coords.latitude.toFixed(2)}°, ${coords.longitude.toFixed(2)}°`;
   }
 }
@@ -109,7 +109,6 @@ export async function findCities(
       longitude: entry.longitude,
       label: entry.country_code ? `${entry.name}, ${entry.country_code}` : entry.name,
       timezone: entry.timezone,
-      source: 'search',
     },
   }));
 }

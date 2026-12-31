@@ -492,10 +492,8 @@ export function mapWeatherCode(code: number, isDay: boolean): WeatherVisualSpec 
 }
 
 /**
- * Computes a horizontal drift factor (in pixels per frame baseline) from meteorological
- * wind speed (km/h) and direction (degrees the wind is blowing FROM, 0 = North).
- * Wind blowing from the West (270°) pushes precipitation to the East (+x);
- * wind from the East (90°) pushes precipitation to the West (-x).
+  * Open-Meteo gives the direction the wind comes from.
+  * A westerly wind pushes precipitation to the right on screen.
  */
 export function computeWindHorizontalFactor(windSpeedKmh: number, windDirectionDeg: number): number {
   const speed = Math.max(0, Math.min(Number.isFinite(windSpeedKmh) ? windSpeedKmh : 0, 120));
@@ -511,7 +509,7 @@ export function computeWindHorizontalFactor(windSpeedKmh: number, windDirectionD
   return Number((effectiveBias * strength).toFixed(3));
 }
 
-/** Converts Open-Meteo's "blowing FROM" bearing into the bearing the wind blows TOWARD (deg + 180°). */
+/** Turn the incoming wind bearing into the direction the arrow should point. */
 export function getWindDestinationDegrees(fromDegrees: number): number {
   const normalized = Number.isFinite(fromDegrees) ? fromDegrees : 0;
   return (((normalized + 180) % 360) + 360) % 360;
@@ -532,19 +530,4 @@ export function getCompassLabel(degrees: number): string {
   const normalized = ((degrees % 360) + 360) % 360;
   const index = Math.round(normalized / 45) % 8;
   return COMPASS_LABELS[index] ?? 'north';
-}
-
-export function isPrecipitationCategory(category: WeatherVisualSpec['category']): boolean {
-  return (
-    category === 'drizzle' ||
-    category === 'freezing-drizzle' ||
-    category === 'rain' ||
-    category === 'freezing-rain' ||
-    category === 'rain-showers' ||
-    category === 'snow' ||
-    category === 'snow-grains' ||
-    category === 'snow-showers' ||
-    category === 'thunderstorm' ||
-    category === 'thunderstorm-hail'
-  );
 }

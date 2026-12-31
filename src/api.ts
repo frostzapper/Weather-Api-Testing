@@ -14,26 +14,13 @@ const FORECAST_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 const GEOCODING_ENDPOINT = 'https://geocoding-api.open-meteo.com/v1/search';
 const REVERSE_GEOCODE_ENDPOINT = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
 
-const CURRENT_FIELDS = [
+const WEATHER_FIELDS = [
   'temperature_2m',
   'relative_humidity_2m',
   'is_day',
-  'precipitation',
   'weather_code',
-  'cloud_cover',
   'wind_speed_10m',
   'wind_direction_10m',
-].join(',');
-
-const HOURLY_FIELDS = [
-  'temperature_2m',
-  'relative_humidity_2m',
-  'precipitation',
-  'weather_code',
-  'cloud_cover',
-  'wind_speed_10m',
-  'wind_direction_10m',
-  'is_day',
 ].join(',');
 
 const DAILY_FIELDS = ['sunrise', 'sunset'].join(',');
@@ -150,8 +137,8 @@ export function buildForecastUrl(coords: Coordinates): string {
     longitude: coords.longitude.toFixed(4),
     timezone: 'auto',
     forecast_days: '2',
-    current: CURRENT_FIELDS,
-    hourly: HOURLY_FIELDS,
+    current: WEATHER_FIELDS,
+    hourly: WEATHER_FIELDS,
     daily: DAILY_FIELDS,
   });
   return `${FORECAST_ENDPOINT}?${params.toString()}`;
@@ -194,8 +181,6 @@ function parseHourlyEntries(data: OpenMeteoForecastResponse): HourlyForecastEntr
     }
 
     const humidity = hourly.relative_humidity_2m[i];
-    const precipitation = hourly.precipitation[i];
-    const cloudCover = hourly.cloud_cover[i];
     const windSpeed = hourly.wind_speed_10m[i];
     const windDir = hourly.wind_direction_10m[i];
     const isDay = hourly.is_day[i];
@@ -204,9 +189,7 @@ function parseHourlyEntries(data: OpenMeteoForecastResponse): HourlyForecastEntr
       timeIso,
       temperatureC: temp,
       humidityPercent: isFiniteNumber(humidity) ? humidity : 0,
-      precipitationMm: isFiniteNumber(precipitation) ? precipitation : 0,
       weatherCode: Math.round(code),
-      cloudCoverPercent: isFiniteNumber(cloudCover) ? cloudCover : 0,
       windSpeedKmh: isFiniteNumber(windSpeed) ? windSpeed : 0,
       windDirectionDeg: isFiniteNumber(windDir) ? windDir : 0,
       isDay: isDay === 1,
@@ -257,9 +240,7 @@ export async function fetchForecastData(
       ? current.relative_humidity_2m
       : 0,
     isDay: current.is_day === 1,
-    precipitationMm: isFiniteNumber(current.precipitation) ? current.precipitation : 0,
     weatherCode: Math.round(current.weather_code),
-    cloudCoverPercent: isFiniteNumber(current.cloud_cover) ? current.cloud_cover : 0,
     windSpeedKmh: isFiniteNumber(current.wind_speed_10m) ? current.wind_speed_10m : 0,
     windDirectionDeg: isFiniteNumber(current.wind_direction_10m) ? current.wind_direction_10m : 0,
     timezone: typeof data.timezone === 'string' && data.timezone.length > 0 ? data.timezone : 'UTC',

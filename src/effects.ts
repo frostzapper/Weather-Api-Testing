@@ -127,21 +127,21 @@ function rgbString(c: readonly [number, number, number]): string {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 }
 
-/** Computes horizontal wind unit direction (+1 = blowing East, -1 = blowing West). */
+/** Horizontal wind direction runs from -1 (west) to 1 (east). */
 function getWindDirectionX(windDirectionDeg: number): { dirX: number; sign: 1 | -1 } {
   const rad = (windDirectionDeg * Math.PI) / 180;
-  // Wind blowing FROM direction moves TO direction + 180° -> x = -sin(rad)
+  // Open-Meteo reports where the wind comes from, so reverse the horizontal component.
   const raw = -Math.sin(rad);
   const sign: 1 | -1 = raw < 0 ? -1 : 1;
   const dirX = Math.abs(raw) < 0.22 ? sign * 0.22 : raw;
   return { dirX, sign };
 }
 
-/** Creates 4 simple SVG cloud shapes as Path2D objects. */
+/** Reuse these cloud outlines across frames. */
 function createCloudPaths(): Path2D[] {
   const paths: Path2D[] = [];
 
-  // Cloud shape 1: Simple rounded cloud with 3 bumps
+  // Rounded cloud
   const path1 = new Path2D();
   path1.moveTo(20, 50);
   path1.bezierCurveTo(20, 35, 30, 20, 45, 20);
@@ -153,7 +153,7 @@ function createCloudPaths(): Path2D[] {
   path1.closePath();
   paths.push(path1);
 
-  // Cloud shape 2: Flatter, wider cloud with 4 bumps
+  // Wide cloud
   const path2 = new Path2D();
   path2.moveTo(15, 55);
   path2.bezierCurveTo(15, 45, 22, 35, 32, 35);
@@ -167,7 +167,7 @@ function createCloudPaths(): Path2D[] {
   path2.closePath();
   paths.push(path2);
 
-  // Cloud shape 3: Taller cloud with prominent center bump
+  // Tall cloud
   const path3 = new Path2D();
   path3.moveTo(25, 60);
   path3.bezierCurveTo(25, 50, 32, 42, 42, 42);
@@ -180,7 +180,7 @@ function createCloudPaths(): Path2D[] {
   path3.closePath();
   paths.push(path3);
 
-  // Cloud shape 4: Asymmetric cloud with gentle slope
+  // Asymmetric cloud
   const path4 = new Path2D();
   path4.moveTo(18, 58);
   path4.bezierCurveTo(18, 48, 25, 40, 35, 40);
@@ -489,7 +489,7 @@ export class WeatherEffectsEngine {
       }
     }
 
-    // 2 parallax layers of soft-edged irregular clouds covering most of the sky on overcast/stormy codes
+    // The two cloud layers drift at different speeds to give the sky depth.
     if (spec.clouds > 0) {
       const isOvercastLike = spec.clouds >= 0.85;
       const backCount = isOvercastLike ? Math.max(6, Math.round(9 * (0.7 + scale * 0.3))) : Math.max(2, Math.round(4 * spec.clouds));
@@ -524,7 +524,7 @@ export class WeatherEffectsEngine {
       }
     }
 
-    // Seed initial sparse wind streaks if wind > 30 km/h so gusts are visible immediately
+    // Seed a few streaks so windy scenes don't start with an empty sky.
     if (this.windSpeedKmh > 30) {
       const initialCount = this.windSpeedKmh > 50 ? 3 : 2;
       for (let i = 0; i < initialCount; i++) {
@@ -592,7 +592,7 @@ export class WeatherEffectsEngine {
     const { sign } = getWindDirectionX(this.windDirectionDeg);
     const strong = this.windSpeedKmh > 50;
     const length = strong ? 150 + Math.random() * 110 : 110 + Math.random() * 85;
-    // Keep streaks mostly in the upper & lower bands so center text stays crystal clear
+    // Keep most gusts clear of the text in the center.
     const inUpper = Math.random() > 0.45;
     const y = inUpper
       ? this.height * (0.08 + Math.random() * 0.28)
@@ -724,7 +724,7 @@ export class WeatherEffectsEngine {
       return;
     }
 
-    // Check for reduced motion preference - never flash if user wants reduced motion
+    // Skip lightning flashes when reduced motion is enabled.
     if (typeof window.matchMedia === 'function') {
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (prefersReducedMotion) {
@@ -732,23 +732,16 @@ export class WeatherEffectsEngine {
       }
     }
 
-    // Adjust frequency based on WMO code (95, 96, 99 = thunderstorm severity)
-    // 95: slight/moderate thunderstorm (longer delays)
-    // 96: thunderstorm with hail (medium delays)
-    // 99: heavy thunderstorm (shorter delays)
     let baseDelayMs = 5200;
     let rangeMs = 5800;
     
     if (this.spec.code === 99) {
-      // Heavy thunderstorm: more frequent (but never > 3/sec = min 333ms between)
       baseDelayMs = 2500;
       rangeMs = 4000;
     } else if (this.spec.code === 96) {
-      // Thunderstorm with hail: moderate frequency
       baseDelayMs = 3800;
       rangeMs = 4800;
     } else if (this.spec.code === 95) {
-      // Slight thunderstorm: less frequent
       baseDelayMs = 5200;
       rangeMs = 5800;
     }
@@ -761,17 +754,15 @@ export class WeatherEffectsEngine {
       }
 
       const now = performance.now();
-      // Enforce max 3 flashes per second (min 333ms between flashes)
+      // Leave at least 333 ms between flashes.
       if (now - this.lastFlashTimestamp < 333) {
         this.scheduleLightning();
         return;
       }
       this.lastFlashTimestamp = now;
 
-      // Generate branching lightning bolt
       this.generateLightningBolt();
 
-      // Sky flash
       this.backdropEl.classList.add('lightning-flash');
       const intensity = this.spec.intensity === 'violent' ? 'heavy' : 'moderate';
       this.onLightningFlash?.(intensity);
@@ -786,17 +777,14 @@ export class WeatherEffectsEngine {
   private generateLightningBolt(): void {
     if (!this.spec) return;
 
-    // Start from top of screen, random X position
     const startX = this.width * (0.2 + Math.random() * 0.6);
     const startY = 0;
     
-    // End somewhere in middle to lower area
     const endX = startX + (Math.random() - 0.5) * this.width * 0.3;
     const endY = this.height * (0.4 + Math.random() * 0.4);
 
     const segments: { x1: number; y1: number; x2: number; y2: number }[] = [];
     
-    // Main bolt with jagged path
     this.createJaggedBolt(startX, startY, endX, endY, segments, 0);
     
     // Add 2-4 branches
@@ -804,7 +792,7 @@ export class WeatherEffectsEngine {
     const mainSegmentCount = segments.length;
     
     for (let i = 0; i < branchCount; i++) {
-      // Branch from a random point along main bolt (not too early, not at end)
+      // Keep branches away from the ends of the bolt.
       const branchFromIndex = Math.floor(mainSegmentCount * (0.2 + Math.random() * 0.5));
       if (branchFromIndex >= segments.length) continue;
       
@@ -814,7 +802,6 @@ export class WeatherEffectsEngine {
       const branchStartX = branchStart.x2;
       const branchStartY = branchStart.y2;
       
-      // Branch extends at an angle
       const branchLength = (endY - branchStartY) * (0.3 + Math.random() * 0.4);
       const branchEndX = branchStartX + (Math.random() - 0.5) * this.width * 0.25;
       const branchEndY = branchStartY + branchLength;
@@ -822,7 +809,6 @@ export class WeatherEffectsEngine {
       this.createJaggedBolt(branchStartX, branchStartY, branchEndX, branchEndY, segments, 1);
     }
 
-    // Add bolt with fade lifecycle
     this.lightningBolts.push({
       segments,
       alpha: 1,
@@ -861,7 +847,7 @@ export class WeatherEffectsEngine {
       const targetX = startX + dx * t;
       const targetY = startY + dy * t;
       
-      // Add random perpendicular offset for zigzag effect
+      // Offset the points perpendicular to the bolt to create the zigzag.
       const perpX = -dy / distance;
       const perpY = dx / distance;
       const offsetScale = depth === 0 ? 15 : 10;
@@ -900,12 +886,11 @@ export class WeatherEffectsEngine {
     }
     this.lastFrameTime = performance.now();
     const tick = (timestamp: number): void => {
-      // Cap at ~30 fps by skipping frames
+      // Limit rendering to about 30 fps.
       const elapsed = timestamp - this.lastFrameTime;
       if (elapsed >= this.targetFrameTime) {
         this.lastFrameTime = timestamp - (elapsed % this.targetFrameTime);
         this.drawFrame(true);
-        // Check if scene is idle and stop loop if nothing animates
         if (!this.isSceneAnimating()) {
           this.stopLoop();
           return;
@@ -929,32 +914,23 @@ export class WeatherEffectsEngine {
     }
   }
 
-  /** Check if any elements in the scene need animation. */
   private isSceneAnimating(): boolean {
     if (!this.animationsEnabled) return false;
     
-    // Active particles
     if (this.particles.length > 0) return true;
     
-    // Wind streaks
     if (this.windStreaks.length > 0) return true;
     
-    // Burst particles
     if (this.bursts.length > 0) return true;
     
-    // Lightning bolts
     if (this.lightningBolts.length > 0) return true;
     
-    // Stars twinkle (always animate when visible)
     if (this.stars.length > 0) return true;
     
-    // Clouds move with wind
     if (this.clouds.length > 0) return true;
     
-    // Fog bands drift
     if (this.fogBands.length > 0) return true;
     
-    // If nothing moves, scene is static
     return false;
   }
 
@@ -1069,13 +1045,12 @@ export class WeatherEffectsEngine {
     const ctx = this.ctx;
     const fade = isClear ? 1 : isMainlyClear ? 0.82 : 0.56;
     
-    // Use override positions if provided, otherwise use default fixed position
+    // Use fixed positions until forecast coordinates are available.
     const defaultCx = this.width * 0.78;
     const defaultCy = this.height * 0.2;
     const baseR = Math.min(this.width, this.height) * 0.055;
 
     if (this.skyState.daylight >= 0.45) {
-      // Draw sun with pre-rendered glow
       const sunPos = this.sunPositionOverride;
       const cx = sunPos ? sunPos.x : defaultCx;
       const cy = sunPos ? sunPos.y : defaultCy;
@@ -1084,18 +1059,15 @@ export class WeatherEffectsEngine {
       
       const sunR = Math.max(20, Math.min(44, baseR));
       
-      // Draw pre-rendered glow
       const glowCanvas = this.ensureSunGlow(isClear, totalFade);
       const glowRadius = glowCanvas.width / 2;
       ctx.drawImage(glowCanvas, cx - glowRadius, cy - glowRadius);
 
-      // Draw sun body
       ctx.beginPath();
       ctx.arc(cx, cy, sunR, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(255, 255, 255, ${(0.88 * totalFade).toFixed(3)})`;
       ctx.fill();
     } else {
-      // Draw moon with pre-rendered glow
       const moonPos = this.moonPositionOverride;
       const cx = moonPos ? moonPos.x : defaultCx;
       const cy = moonPos ? moonPos.y : defaultCy;
@@ -1104,12 +1076,10 @@ export class WeatherEffectsEngine {
       
       const moonR = Math.max(18, Math.min(36, baseR * 0.85));
       
-      // Draw pre-rendered glow
       const glowCanvas = this.ensureMoonGlow(totalFade);
       const glowRadius = glowCanvas.width / 2;
       ctx.drawImage(glowCanvas, cx - glowRadius, cy - glowRadius);
 
-      // Draw moon sprite
       const sprite = this.ensureMoonSprite(moonR);
       const drawSize = sprite.width / this.dpr;
       ctx.save();
@@ -1190,7 +1160,7 @@ export class WeatherEffectsEngine {
     const isLightInk = this.skyState.useLightText;
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // 1. Stars
+    // Stars
     for (const star of this.stars) {
       if (advance) {
         star.phase += star.speed;
@@ -1203,15 +1173,14 @@ export class WeatherEffectsEngine {
       ctx.fill();
     }
 
-    // 2. Sun or smooth crescent moon
+    // Sun and moon
     this.drawCelestialBody(spec);
 
-    // 3. Two parallax layers of simple SVG cloud shapes
+    // Clouds
     if (this.clouds.length > 0) {
       const { dirX } = getWindDirectionX(this.windDirectionDeg);
       const windPxPerFrame = (0.12 + this.windSpeedKmh * 0.042) * dirX;
 
-      // Determine cloud color based on sky state and conditions
       const { daylight, twilight } = this.skyState;
       let cloudColor: string;
       
@@ -1255,14 +1224,12 @@ export class WeatherEffectsEngine {
           ctx.save();
           ctx.globalAlpha = cloud.alpha;
           
-          // Position and scale the cloud
           ctx.translate(cloud.x, cloud.yRatio * this.height);
-          // Scale from the original 120x80 approximate size to target size
+          // The cloud outlines share a roughly 120 by 80 bounding box.
           const scaleX = cloud.width / 120;
           const scaleY = cloud.height / 80;
           ctx.scale(scaleX, scaleY);
           
-          // Fill with color
           ctx.fillStyle = cloudColor.replace('{alpha}', '1');
           ctx.fill(path);
           
@@ -1271,7 +1238,7 @@ export class WeatherEffectsEngine {
       }
     }
 
-    // 4. Layered fog banks
+    // Fog
     for (const band of this.fogBands) {
       if (advance) {
         band.xRatio += band.speed;
@@ -1298,10 +1265,10 @@ export class WeatherEffectsEngine {
       ctx.restore();
     }
 
-    // 5. Sparse curved wind gust streaks (> 30 km/h, faster & more frequent > 50 km/h)
+    // Wind gusts
     this.drawWindStreaks(advance, isLightInk);
 
-    // 6. Particles (rain, drizzle, hail, snow, fog/daylight motes)
+    // Precipitation and drifting particles
     const driftBase = this.windDrift;
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
@@ -1417,7 +1384,7 @@ export class WeatherEffectsEngine {
       }
     }
 
-    // 7. Cursor shatter shards & splash droplets
+    // Shards and splashes from pointer movement
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];
       if (!b) continue;
@@ -1446,7 +1413,7 @@ export class WeatherEffectsEngine {
       ctx.fill();
     }
 
-    // 8. Lightning bolts (branching jagged bolts rendered on canvas)
+    // Lightning
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       const bolt = this.lightningBolts[i];
       if (!bolt) continue;
@@ -1459,11 +1426,9 @@ export class WeatherEffectsEngine {
           continue;
         }
         
-        // Fade out quickly
         bolt.alpha = 1 - (bolt.life / bolt.maxLife);
       }
       
-      // Draw all segments with glow
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';

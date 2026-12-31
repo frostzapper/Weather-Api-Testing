@@ -22,8 +22,7 @@ export function clampForecastOffsetContinuous(offset: number): number {
 }
 
 /**
- * Parses a local ISO datetime string (e.g. "2026-12-29T20:15") into minutes since
- * an arbitrary UTC epoch without applying the visitor browser's local timezone.
+  * Use UTC arithmetic so the browser's time zone can't shift the forecast time.
  */
 export function parseLocalIsoMinutes(iso: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso.trim());
@@ -56,7 +55,7 @@ export function extractHourFromLocalIso(iso: string): number | null {
   return Number.isFinite(hour) ? hour % 24 : null;
 }
 
-/** Extracts the local HH:MM string formatted according to a clean 24-hour or locale display. */
+/** Read HH:MM directly from the location's timestamp. */
 export function formatLocalIsoClock(iso: string): string {
   const match = /T(\d{2}):(\d{2})/.exec(iso);
   if (!match) return '--:--';
@@ -90,8 +89,7 @@ export function getLocalIsoForTimezone(date: Date, timeZone?: string): string {
 }
 
 /**
- * Finds the index in `hourly` that corresponds to the current local hour
- * (matching the hour containing `referenceIso`, falling back to the nearest future slot).
+  * Find the current hour, falling back to the next available slot.
  */
 export function findCurrentHourIndex(
   hourly: readonly HourlyForecastEntry[],
@@ -131,8 +129,7 @@ export function findCurrentHourIndex(
 }
 
 /**
- * Builds the ordered list of forecast slots from "Now" (index 0) through
- * "+12h" (index 12) when available in Open-Meteo's hourly forecast array.
+  * Start the slider window at the current hour and stop when the forecast runs out.
  */
 export function selectHourlyWindow(
   hourly: readonly HourlyForecastEntry[],
@@ -156,9 +153,7 @@ export interface SelectedForecastView {
 }
 
 /**
- * Resolves the weather snapshot & displayed local time for a slider offset (0..12).
- * Offset 0 always returns the live current observation; offsets 1..12 select the
- * matching hourly Open-Meteo forecast entry, counting forward from the current time.
+  * Zero uses the live observation. Later offsets use hourly forecasts.
  */
 export function selectForecastAtOffset(
   forecast: ForecastData,
@@ -179,12 +174,10 @@ export function selectForecastAtOffset(
     };
   }
 
-  // Use the current observation time as the reference, ensuring "Now" is the true starting point
   const referenceIso = forecast.current.observedAtIso || currentIso;
   const refMinutes = parseLocalIsoMinutes(referenceIso);
   
   if (refMinutes === null) {
-    // Fallback to current observation if parsing fails
     return {
       offsetHours: 0,
       isForecast: false,
@@ -195,8 +188,7 @@ export function selectForecastAtOffset(
     };
   }
 
-  // Find the first hourly entry that is AFTER the current time
-  // This ensures we always move forward, never backwards
+  // Round up to the first hourly reading at or after the requested time.
   const targetMinutes = refMinutes + offset * 60;
   
   let chosen: HourlyForecastEntry | undefined;
@@ -206,7 +198,6 @@ export function selectForecastAtOffset(
     const entryMinutes = parseLocalIsoMinutes(entry.timeIso);
     if (entryMinutes === null) continue;
     
-    // Only consider entries that are at or after the target time
     if (entryMinutes >= targetMinutes) {
       const distance = entryMinutes - targetMinutes;
       if (distance < minDistance) {
@@ -217,7 +208,6 @@ export function selectForecastAtOffset(
   }
 
   if (!chosen) {
-    // No future entries found, use the last available entry
     chosen = forecast.hourly[forecast.hourly.length - 1];
   }
 
@@ -244,9 +234,7 @@ export function selectForecastAtOffset(
       temperatureC: chosen.temperatureC,
       humidityPercent: chosen.humidityPercent,
       isDay: chosen.isDay,
-      precipitationMm: chosen.precipitationMm,
       weatherCode: chosen.weatherCode,
-      cloudCoverPercent: chosen.cloudCoverPercent,
       windSpeedKmh: chosen.windSpeedKmh,
       windDirectionDeg: chosen.windDirectionDeg,
       timezone: forecast.current.timezone,
@@ -327,8 +315,7 @@ export function computeSkyState(
     period = 'day';
   }
 
-  // Account for storm/overcast darkness when picking dark vs light UI ink for high contrast
-  // (keeps heavy rain/overcast safely readable with dark ink on light grey OR light ink on deep slate)
+  // Storm clouds can darken the sky enough to need light text during the day.
   const perceivedBrightness = daylight * (1 - skyDarkness * 0.62);
   const useLightText = perceivedBrightness < 0.42;
 
@@ -366,10 +353,7 @@ export interface ContinuousForecastView {
   moonPosition: CelestialPosition | null;
 }
 
-/**
- * Computes sun position based on time of day relative to sunrise/sunset.
- * Returns null if sun should not be visible.
- */
+/** Place the sun on an arc from sunrise to sunset. */
 function computeSunPosition(
   localIso: string,
   dailySun: readonly DailySunTimes[],
@@ -386,14 +370,10 @@ function computeSunPosition(
   
   if (sunriseMin === null || sunsetMin === null) return null;
   
-  // Sun is visible from sunrise to sunset
   if (nowMinutes < sunriseMin || nowMinutes > sunsetMin) return null;
   
-  // Compute position along arc from east (sunrise) → south (noon) → west (sunset)
   const dayProgress = (nowMinutes - sunriseMin) / (sunsetMin - sunriseMin);
   
-  // Arc from east (left ~0.22) → overhead (center, ~0.5) → west (right ~0.78)
-  // Using a sine arc for realistic solar path
   const arcAngle = dayProgress * Math.PI; // 0 to π
   const xRatio = 0.22 + (1 - Math.cos(arcAngle)) * 0.28; // East to west
   const yRatio = 0.52 - Math.sin(arcAngle) * 0.32; // Peak at noon
@@ -411,10 +391,7 @@ function computeSunPosition(
   };
 }
 
-/**
- * Computes moon position (opposite to sun, approximate).
- * Returns null if moon should not be visible.
- */
+/** Approximate the moon's path over the hours between sunset and sunrise. */
 function computeMoonPosition(
   localIso: string,
   dailySun: readonly DailySunTimes[],
@@ -435,7 +412,6 @@ function computeMoonPosition(
   const isNight = nowMinutes < sunriseMin || nowMinutes > sunsetMin;
   if (!isNight) return null;
   
-  // Compute night progress
   let nightProgress: number;
   if (nowMinutes > sunsetMin) {
     // Evening to midnight
@@ -447,7 +423,6 @@ function computeMoonPosition(
     nightProgress = ((24 * 60 - sunsetMin) + nowMinutes) / nightLength;
   }
   
-  // Moon follows similar arc, east to west
   const arcAngle = nightProgress * Math.PI;
   const xRatio = 0.22 + (1 - Math.cos(arcAngle)) * 0.28;
   const yRatio = 0.52 - Math.sin(arcAngle) * 0.32;
@@ -474,9 +449,7 @@ function computeMoonPosition(
 }
 
 /**
- * Selects forecast with continuous interpolation for smooth sky/celestial transitions.
- * Weather readings (temp, humidity, etc.) are snapped to nearest hour.
- * Sky state, sun/moon positions are interpolated for smooth dragging.
+  * Snap readings to the nearest hour while the sky moves smoothly with the slider.
  */
 export function selectForecastAtOffsetContinuous(
   forecast: ForecastData,
@@ -487,12 +460,10 @@ export function selectForecastAtOffsetContinuous(
 ): ContinuousForecastView {
   const offset = clampForecastOffsetContinuous(requestedOffset);
   
-  // Snap to nearest hour for data readings
   const snappedOffset = Math.round(offset);
   const snappedView = selectForecastAtOffset(forecast, snappedOffset, now);
   
   if (offset === 0 || Math.abs(offset - snappedOffset) < 0.01) {
-    // At exact hour, no interpolation needed
     const skyState = computeSkyState(
       snappedView.localIso,
       forecast.dailySun,
@@ -511,21 +482,17 @@ export function selectForecastAtOffsetContinuous(
     };
   }
   
-  // Interpolate between hours for smooth visual transitions
   const lowerHour = Math.floor(offset);
   const upperHour = Math.ceil(offset);
   const t = offset - lowerHour; // Fractional part (0 to 1)
   
-  // Get the views for both hours
-  const lowerView = selectForecastAtOffset(forecast, lowerHour, now);
-  const upperView = selectForecastAtOffset(forecast, upperHour, now);
+  const lowerView = snappedOffset === lowerHour ? snappedView : selectForecastAtOffset(forecast, lowerHour, now);
+  const upperView = snappedOffset === upperHour ? snappedView : selectForecastAtOffset(forecast, upperHour, now);
   
-  // Parse times to compute the interpolated ISO
   const lowerMinutes = parseLocalIsoMinutes(lowerView.localIso);
   const upperMinutes = parseLocalIsoMinutes(upperView.localIso);
   
   if (lowerMinutes === null || upperMinutes === null) {
-    // Fallback to snapped view
     const skyState = computeSkyState(
       snappedView.localIso,
       forecast.dailySun,
@@ -544,10 +511,8 @@ export function selectForecastAtOffsetContinuous(
     };
   }
   
-  // Interpolate time between the two entries
   const interpolatedMinutes = Math.round(lowerMinutes + (upperMinutes - lowerMinutes) * t);
   
-  // Convert back to ISO format
   const interpolatedDate = new Date(interpolatedMinutes * 60_000);
   const y = interpolatedDate.getUTCFullYear();
   const m = String(interpolatedDate.getUTCMonth() + 1).padStart(2, '0');
@@ -556,7 +521,6 @@ export function selectForecastAtOffsetContinuous(
   const min = String(interpolatedDate.getUTCMinutes()).padStart(2, '0');
   const interpolatedIso = `${y}-${m}-${d}T${h}:${min}`;
   
-  // Compute interpolated sky state
   const lowerSky = computeSkyState(lowerView.localIso, forecast.dailySun, lowerView.snapshot.isDay, 0);
   const upperSky = computeSkyState(upperView.localIso, forecast.dailySun, upperView.snapshot.isDay, 0);
   
@@ -567,11 +531,9 @@ export function selectForecastAtOffsetContinuous(
     useLightText: t < 0.5 ? lowerSky.useLightText : upperSky.useLightText,
   };
   
-  // Compute celestial positions at interpolated time
   const sunPosition = computeSunPosition(interpolatedIso, forecast.dailySun, screenWidth, screenHeight);
   const moonPosition = computeMoonPosition(interpolatedIso, forecast.dailySun, screenWidth, screenHeight);
   
-  // Use snapped time for data display
   const clockLabel = snappedView.clockLabel;
   
   return {

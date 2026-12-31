@@ -4,6 +4,7 @@ import {
   computeSkyState,
   findCurrentHourIndex,
   selectForecastAtOffset,
+  selectForecastAtOffsetContinuous,
   selectHourlyWindow,
 } from '../forecast';
 import type { DailySunTimes, ForecastData, HourlyForecastEntry } from '../types';
@@ -29,9 +30,7 @@ function makeHourlySequence(startIso: string, count: number): HourlyForecastEntr
       timeIso: `${y}-${m}-${d}T${h}:00`,
       temperatureC: 10 + idx,
       humidityPercent: 50 + idx,
-      precipitationMm: idx % 3 === 0 ? 1.2 : 0,
       weatherCode: idx < 4 ? 0 : idx < 8 ? 61 : 95,
-      cloudCoverPercent: idx * 4,
       windSpeedKmh: 8 + idx,
       windDirectionDeg: (idx * 30) % 360,
       isDay: dt.getUTCHours() >= 6 && dt.getUTCHours() < 18,
@@ -59,9 +58,7 @@ function makeForecast(observedAtIso: string, hourlyCount = 30): ForecastData {
       temperatureC: 18,
       humidityPercent: 60,
       isDay: true,
-      precipitationMm: 0,
       weatherCode: 1,
-      cloudCoverPercent: 20,
       windSpeedKmh: 12,
       windDirectionDeg: 180,
       timezone: 'UTC',
@@ -84,6 +81,18 @@ describe('clampForecastOffset', () => {
 });
 
 describe('hourly forecast slider selection', () => {
+  it('interpolates sky time while readings snap to the nearest hour', () => {
+    const forecast = makeForecast('2026-12-29T10:00', 36);
+    const now = new Date('2026-12-29T10:00:00Z');
+    for (const offset of [1.25, 1.75]) {
+      const view = selectForecastAtOffsetContinuous(forecast, offset, now);
+      const hour = selectForecastAtOffset(forecast, Math.round(offset), now);
+      expect(view.snapshot).toEqual(hour.snapshot);
+      expect(view.clockLabel).toBe(hour.clockLabel);
+      expect(view.localIso).toBe(offset === 1.25 ? '2026-12-29T11:15' : '2026-12-29T11:45');
+    }
+  });
+
   it('matches the current hour floor (e.g. 14:45 → 14:00)', () => {
     const hourly = makeHourlySequence('2026-12-29T00:00', 24);
     expect(findCurrentHourIndex(hourly, '2026-12-29T14:45')).toBe(14);
@@ -118,18 +127,16 @@ describe('hourly forecast slider selection', () => {
     const plus12 = selectForecastAtOffset(forecast, 12, new Date('2026-12-29T20:15:00Z'));
 
     expect(plus1.isForecast).toBe(true);
-    // Current time is 20:15, so +1 hour = 21:15. The next available hourly slot is 22:00
+    // At 20:15, the first hourly reading at least an hour ahead is 22:00.
     expect(plus1.localIso).toBe('2026-12-29T22:00');
     expect(plus1.localHour).toBe(22);
     expect(plus1.clockLabel).toBe('22:00');
     expect(plus1.snapshot.temperatureC).toBe(32); // hourly[22]
 
-    // +6 hours from 20:15 = 02:15 next day, next slot is 03:00
     expect(plus6.localIso).toBe('2026-12-30T03:00');
     expect(plus6.localHour).toBe(3);
     expect(plus6.clockLabel).toBe('03:00');
 
-    // +12 hours from 20:15 = 08:15 next day, next slot is 09:00
     expect(plus12.localIso).toBe('2026-12-30T09:00');
     expect(plus12.localHour).toBe(9);
     expect(plus12.clockLabel).toBe('09:00');
@@ -194,18 +201,14 @@ describe('computeSkyState (sunrise / sunset / day / night)', () => {
 
 describe('forecast slider time progression (bug fix)', () => {
   it('time moves forward only - never jumps backwards when slider increases', () => {
-    // Simulate the bug scenario: current time is 20:45, but hourly data starts at 20:00
-    // The slider should start at the ACTUAL current time (20:45), not jump back to 20:00
+    // The live reading is at 20:45 even though the hourly data starts at 20:00.
     const forecast = makeForecast('2026-12-29T20:45', 48);
     const now = new Date('2026-12-29T20:45:00Z');
     
-    // Get the "Now" (offset=0) state
     const offset0 = selectForecastAtOffset(forecast, 0, now);
     
-    // Get offset +1 hour
     const offset1 = selectForecastAtOffset(forecast, 1, now);
     
-    // Parse times as minutes for comparison
     const parseTime = (iso: string): number => {
       const match = /T(\d{2}):(\d{2})/.exec(iso);
       if (!match) return 0;
@@ -215,42 +218,35 @@ describe('forecast slider time progression (bug fix)', () => {
     const time0 = parseTime(offset0.localIso);
     const time1 = parseTime(offset1.localIso);
     
-    // Time must NEVER go backwards
     expect(time1).toBeGreaterThanOrEqual(time0);
     
-    // Specifically, offset=0 should show 20:45 (current time), not 20:00
     expect(offset0.localIso).toContain('T20:45');
     
-    // And offset=1 should be at least 1 hour ahead: 21:45 or later
     expect(time1).toBeGreaterThanOrEqual(time0 + 60);
   });
 
   it('time progresses monotonically through midnight boundary', () => {
-    // Start at 23:30 on Dec 29 and verify progression through midnight
     const forecast = makeForecast('2026-12-29T23:30', 48);
     const now = new Date('2026-12-29T23:30:00Z');
     
     const times: number[] = [];
     const isos: string[] = [];
     
-    // Check offsets 0 through 5 (which will cross midnight)
     for (let offset = 0; offset <= 5; offset++) {
       const view = selectForecastAtOffset(forecast, offset, now);
       isos.push(view.localIso);
       
-      // Convert to comparable time value (handling day wrap)
       const match = /(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(view.localIso);
       if (match) {
         const day = Number(match[3]);
         const hour = Number(match[4]);
         const minute = Number(match[5]);
-        // Convert to minutes from start of Dec 29
+        // Count from Dec 29 so the timestamps stay comparable across midnight.
         const totalMinutes = (day - 29) * 24 * 60 + hour * 60 + minute;
         times.push(totalMinutes);
       }
     }
     
-    // Verify monotonic increase (each time >= previous time)
     for (let i = 1; i < times.length; i++) {
       const current = times[i];
       const previous = times[i - 1];
@@ -259,7 +255,6 @@ describe('forecast slider time progression (bug fix)', () => {
       }
     }
     
-    // First offset should be current time (23:30), not floored to 23:00
     expect(isos[0]).toContain('T23:30');
   });
 });
