@@ -1,5 +1,5 @@
 {
-  "name": "dynamic-weather-dashboard",
+  "name": "skyline",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -13,7 +13,6 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "autoprefixer": "^10.4.20",
     "jsdom": "^31.3.0",

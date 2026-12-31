@@ -5,9 +5,7 @@ export interface OpenMeteoCurrent {
   temperature_2m: number;
   relative_humidity_2m: number;
   is_day: 0 | 1;
-  precipitation: number;
   weather_code: number;
-  cloud_cover: number;
   wind_speed_10m: number;
   wind_direction_10m: number;
 }
@@ -16,9 +14,7 @@ export interface OpenMeteoHourly {
   time: string[];
   temperature_2m: number[];
   relative_humidity_2m: number[];
-  precipitation: number[];
   weather_code: number[];
-  cloud_cover: number[];
   wind_speed_10m: number[];
   wind_direction_10m: number[];
   is_day: number[];
@@ -91,16 +87,13 @@ export interface Coordinates {
 export interface ResolvedLocation extends Coordinates {
   label: string;
   timezone?: string | undefined;
-  source: 'geolocation' | 'search' | 'preview';
 }
 
 export interface WeatherSnapshot {
   temperatureC: number;
   humidityPercent: number;
   isDay: boolean;
-  precipitationMm: number;
   weatherCode: number;
-  cloudCoverPercent: number;
   windSpeedKmh: number;
   windDirectionDeg: number;
   timezone: string;
@@ -112,9 +105,7 @@ export interface HourlyForecastEntry {
   timeIso: string;
   temperatureC: number;
   humidityPercent: number;
-  precipitationMm: number;
   weatherCode: number;
-  cloudCoverPercent: number;
   windSpeedKmh: number;
   windDirectionDeg: number;
   isDay: boolean;
@@ -140,7 +131,7 @@ export interface SkyState {
   daylight: number;
   /** 0 = no twilight glow, 1 = peak sunrise/sunset horizon glow. */
   twilight: number;
-  /** Whether foreground UI ink should be light (true for dark/twilight skies) or dark (true for bright day skies). */
+  /** Use light text when the sky is dark. */
   useLightText: boolean;
 }
 

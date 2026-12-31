@@ -1,3 +1,4 @@
+import { isDaytimeHour } from './greeting';
 import type { CitySearchResultItem } from './location';
 import type {
   PreviewSettings,
@@ -296,22 +297,19 @@ export class WeatherUI {
     // Location search popover
     this.locationToggleBtn.addEventListener('click', () => {
       if (this.searchPanelEl.hidden) {
-        // First expand the pill, then open search
         this.expandPill();
         this.closeTimeSlider();
         this.closeSettings();
         this.openSearch(true);
       } else {
-        // Close search and collapse pill
         this.closeSearch();
         this.collapsePill();
       }
     });
     
-    // Keyboard support for the pill itself
     this.locationToggleBtn.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
-        // Default click handler will fire
+        // The button already handles Enter and Space.
       } else if (event.key === 'Escape') {
         if (!this.searchPanelEl.hidden) {
           event.preventDefault();
@@ -402,7 +400,7 @@ export class WeatherUI {
       handlers.onBackToLive();
     });
 
-    // Preview controls (immediately activate preview mode when adjusted)
+    // Editing a preview control applies the change immediately.
     const emitPreview = (): void => {
       this.syncPreviewControlLabels();
       handlers.onPreviewChange({ ...this.previewState });
@@ -425,8 +423,7 @@ export class WeatherUI {
     this.previewHourEl.addEventListener('input', () => {
       const hour = Number.parseInt(this.previewHourEl.value, 10);
       if (Number.isFinite(hour)) {
-        // Determine isDay based on hour (sunrise ~6am, sunset ~6pm)
-        const isDay = hour >= 6 && hour < 18;
+        const isDay = isDaytimeHour(hour);
         this.previewState = { ...this.previewState, hour, isDay };
         emitPreview();
       }
@@ -446,7 +443,7 @@ export class WeatherUI {
       }
     });
 
-    // Dismiss open popovers on outside click or Escape
+    // Close popovers on Escape or an outside click.
     document.addEventListener('click', (event) => {
       const target = event.target as Node;
       if (!this.searchPanelEl.hidden && !this.locationControlEl.contains(target)) {
@@ -560,7 +557,7 @@ export class WeatherUI {
     this.humidityEl.textContent = `${Math.round(snapshot.humidityPercent)}%`;
     this.readingsEl.hidden = false;
 
-    // Storm sound button is now permanently hidden (sound control moved to Testing panel)
+    // Sound is controlled from Settings.
     this.stormSoundBtn.hidden = true;
   }
 
@@ -586,15 +583,12 @@ export class WeatherUI {
     this.forecastSliderEl.max = String(maxHours);
     this.forecastSliderEl.value = String(offsetHours);
     
-    // Format fractional hours: "Now", "+2.7h", or "+2h 42m"
     let offsetLabel: string;
     if (offsetHours === 0) {
       offsetLabel = 'Now';
     } else if (offsetHours === Math.floor(offsetHours)) {
-      // Whole hours
       offsetLabel = `+${offsetHours}h`;
     } else {
-      // Fractional hours - show as hours and minutes
       const hours = Math.floor(offsetHours);
       const minutes = Math.round((offsetHours - hours) * 60);
       if (minutes === 0) {
@@ -607,7 +601,6 @@ export class WeatherUI {
     this.sliderOffsetLabelEl.textContent = offsetLabel;
     this.sliderTimeReadoutEl.textContent = clockLabel || '--:--';
     
-    // Format forecast note
     let forecastNote: string;
     if (offsetHours === 0) {
       forecastNote = 'Showing live weather';
@@ -628,7 +621,6 @@ export class WeatherUI {
   showForecastMode(offsetHours: number, clockLabel: string): void {
     this.currentModeKind = 'forecast';
     
-    // Format fractional hours for display
     let offsetLabel: string;
     if (offsetHours === Math.floor(offsetHours)) {
       offsetLabel = `+${offsetHours}h`;

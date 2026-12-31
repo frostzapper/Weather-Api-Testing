@@ -10,7 +10,7 @@ import {
   selectForecastAtOffsetContinuous,
   selectHourlyWindow,
 } from './forecast';
-import { getGreetingForHour } from './greeting';
+import { getGreetingForHour, isDaytimeHour } from './greeting';
 import {
   findCities,
   requestBrowserLocation,
@@ -44,7 +44,7 @@ function writeStorage(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // Ignore storage errors
+    // Preferences still work for this session if storage is blocked.
   }
 }
 
@@ -64,16 +64,15 @@ function parseUrlPreview(): PreviewSettings | null {
   const hourParam = parseFiniteParam(params, 'hour');
   const isDayParam = params.get('is_day');
   
-  // Determine hour first (defaults to 14 for day)
   const hour = hourParam !== undefined ? Math.max(0, Math.min(23, Math.round(hourParam))) : 14;
   
-  // Then determine isDay from hour (unless explicitly overridden by is_day param)
+  // An explicit is_day overrides the preview hour.
   const isDay =
     isDayParam === '0' || isDayParam === 'false'
       ? false
       : isDayParam === '1' || isDayParam === 'true'
         ? true
-        : hour >= 6 && hour < 18;
+        : isDaytimeHour(hour);
 
   const isCold =
     roundedCode === 48 ||
@@ -115,7 +114,6 @@ function initialAnimationsEnabled(): boolean {
 
 function initialSoundEnabled(): boolean {
   const saved = readStorage(SOUND_STORAGE_KEY);
-  // Default to ON (unless explicitly set to 'off')
   if (saved === 'off') return false;
   return true;
 }
@@ -134,50 +132,31 @@ function bootstrap(): void {
   let searchController: AbortController | null = null;
   let weatherRefreshTimer: number | null = null;
 
+  let locationRequest = 0;
+  let currentSpec = mapWeatherCode(0, true);
   const audio = new WeatherAudioEngine();
 
-  // Idle fade logic
+  // Idle fade
   const IDLE_FADE_DELAY_MS = 3000;
   let idleFadeTimer: number | null = null;
   
-  // Cache fadeable control references to avoid repeated DOM queries
-  const fadeableControlIds = [
-    'location-toggle',
-    'time-slider-toggle',
-    'settings-toggle',
-    'temperature-button',
-  ];
-  let fadeableControls: HTMLElement[] = [];
+  const fadeableControls = Array.from(document.querySelectorAll<HTMLElement>(
+    '#location-toggle, #time-slider-toggle, #settings-toggle, #temperature-button',
+  ));
+  const panels = Array.from(document.querySelectorAll<HTMLElement>(
+    '#city-search-panel, #time-slider-panel, #settings-panel',
+  ));
 
   function isPanelOpen(): boolean {
-    const searchPanel = document.getElementById('city-search-panel');
-    const timeSliderPanel = document.getElementById('time-slider-panel');
-    const settingsPanel = document.getElementById('settings-panel');
-    return (
-      !searchPanel?.hidden ||
-      !timeSliderPanel?.hidden ||
-      !settingsPanel?.hidden
-    );
+    return panels.some(panel => !panel.hidden);
   }
 
-  function hasActiveFocus(): boolean {
-    const activeEl = document.activeElement;
-    if (!activeEl || activeEl === document.body) return false;
-    // Lazy initialize fadeable controls cache
-    if (fadeableControls.length === 0) {
-      fadeableControls = fadeableControlIds
-        .map(id => document.getElementById(id))
-        .filter((el): el is HTMLElement => el !== null);
-    }
-    return fadeableControls.some(
-      (ctrl) => ctrl === activeEl || ctrl.contains(activeEl),
-    );
+  function isFadeable(target: EventTarget | null): boolean {
+    return target instanceof Node && fadeableControls.some(control => control.contains(target));
   }
 
   function startIdleFade(): void {
-    // Don't fade if panel is open or control has focus
-    if (isPanelOpen() || hasActiveFocus()) return;
-    // Don't fade at all when reduced motion is preferred
+    if (isPanelOpen() || isFadeable(document.activeElement)) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
@@ -190,55 +169,33 @@ function bootstrap(): void {
       window.clearTimeout(idleFadeTimer);
       idleFadeTimer = null;
     }
-    // Don't start a new timer if a panel is open or control has focus
-    if (isPanelOpen() || hasActiveFocus()) return;
+    if (isPanelOpen() || isFadeable(document.activeElement)) return;
     idleFadeTimer = window.setTimeout(startIdleFade, IDLE_FADE_DELAY_MS);
   }
 
-  // Optimized focus handler - only reset if event involves a fadeable control
+  // Moving focus between unrelated elements shouldn't restart the timer.
   function handleFocusChange(event: FocusEvent): void {
-    const target = event.target as Element | null;
-    const relatedTarget = event.relatedTarget as Element | null;
-    
-    // Lazy initialize fadeable controls cache
-    if (fadeableControls.length === 0) {
-      fadeableControls = fadeableControlIds
-        .map(id => document.getElementById(id))
-        .filter((el): el is HTMLElement => el !== null);
-    }
-    
-    // Only reset if focus is entering or leaving a fadeable control
-    const involvesFadeableControl = fadeableControls.some(
-      ctrl => 
-        (target && (ctrl === target || ctrl.contains(target))) ||
-        (relatedTarget && (ctrl === relatedTarget || ctrl.contains(relatedTarget)))
-    );
-    
-    if (involvesFadeableControl) {
+    if (isFadeable(event.target) || isFadeable(event.relatedTarget)) {
       resetIdleFade();
     }
   }
 
-  // Attach passive event listeners for user activity
   document.addEventListener('mousemove', resetIdleFade, { passive: true });
   document.addEventListener('touchstart', resetIdleFade, { passive: true });
   document.addEventListener('keydown', resetIdleFade, { passive: true });
 
-  // Optimized focus handlers
   document.addEventListener('focusin', handleFocusChange);
   document.addEventListener('focusout', handleFocusChange);
 
-  // Start the initial timer
   resetIdleFade();
 
-  // Set up user gesture detection to unlock audio context
+  // Browsers may block audio until the first user interaction.
   const handleFirstGesture = (): void => {
     audio.notifyUserGesture();
     if (soundEnabled) {
       void audio.setEnabled(true);
       updateAudioForCurrentWeather();
     }
-    // Remove listeners after first gesture
     document.removeEventListener('click', handleFirstGesture);
     document.removeEventListener('touchstart', handleFirstGesture);
     document.removeEventListener('keydown', handleFirstGesture);
@@ -280,6 +237,8 @@ function bootstrap(): void {
       void runCitySearch(query);
     },
     onSelectCity: (location) => {
+      locationRequest++;
+      clearLocationWeather();
       previewSettings = null;
       forecastOffsetHours = 0;
       void loadLocationWeather(location);
@@ -290,14 +249,14 @@ function bootstrap(): void {
       void detectBrowserLocation();
     },
     onRetry: () => {
-      if (currentLocation && currentLocation.source !== 'preview') {
+      if (currentLocation) {
         void loadLocationWeather(currentLocation);
       } else {
         void detectBrowserLocation();
       }
     },
     onForecastOffsetChange: (offset) => {
-      // Mutual exclusion: time slider cannot run alongside preview mode
+      // The slider needs live forecast data.
       if (previewSettings) return;
       forecastOffsetHours = Math.max(0, Math.min(MAX_FORECAST_OFFSET, offset));
       renderCurrentState();
@@ -307,7 +266,6 @@ function bootstrap(): void {
       renderCurrentState();
     },
     onPreviewChange: (settings) => {
-      // Mutual exclusion: activating preview always clears the forecast slider
       forecastOffsetHours = 0;
       previewSettings = { ...settings };
       ui.hideStatus();
@@ -316,11 +274,11 @@ function bootstrap(): void {
     onBackToLive: () => {
       previewSettings = null;
       forecastOffsetHours = 0;
-      // Clean any ?code=... query param so a refresh stays live
+      // Refreshing the page should stay in live mode.
       if (window.location.search.includes('code=')) {
         window.history.replaceState({}, '', window.location.pathname);
       }
-      if (liveForecast && currentLocation && currentLocation.source !== 'preview') {
+      if (liveForecast && currentLocation) {
         ui.setLocationLabel(currentLocation.label);
         renderCurrentState();
       } else {
@@ -335,7 +293,6 @@ function bootstrap(): void {
   const effects = new WeatherEffectsEngine({
     ...ui.elements,
     onLightningFlash: (intensity) => {
-      // Thunder plays in all modes when sound is enabled
       if (soundEnabled && animationsEnabled) {
         audio.scheduleThunder(intensity);
       }
@@ -345,34 +302,15 @@ function bootstrap(): void {
   effects.setAnimationsEnabled(animationsEnabled);
   ui.syncPreferences(currentUnit, animationsEnabled, soundEnabled);
 
-  /**
-   * Updates audio (rain loops) based on current weather conditions.
-   * Maps weather categories to rain intensity levels.
-   */
   function updateAudioForCurrentWeather(): void {
     if (!soundEnabled || !audio.hasUserGesture()) {
       return;
     }
 
     let rainIntensity = 0;
-    let weatherCode = 0;
+    const spec = currentSpec;
 
-    if (previewSettings) {
-      weatherCode = previewSettings.code;
-    } else if (liveForecast) {
-      const view = selectForecastAtOffsetContinuous(
-        liveForecast,
-        forecastOffsetHours,
-        new Date(),
-        window.innerWidth,
-        window.innerHeight,
-      );
-      weatherCode = view.snapshot.weatherCode;
-    }
-
-    const spec = mapWeatherCode(weatherCode, true); // isDay doesn't affect category
-
-    // Map weather categories to rain intensity (0 = silent, 1 = light, 2 = moderate, 3 = heavy)
+    // Rain levels run from 0 (silent) to 3 (heavy).
     if (spec.category === 'drizzle' || spec.category === 'freezing-drizzle') {
       rainIntensity = 1; // Light rain sound for drizzle
     } else if (spec.category === 'rain' || spec.category === 'freezing-rain') {
@@ -383,19 +321,12 @@ function bootstrap(): void {
       } else {
         rainIntensity = 3;
       }
-    } else if (spec.category === 'rain-showers') {
-      if (spec.intensity === 'violent') {
-        rainIntensity = 3;
-      } else {
-        rainIntensity = 2;
-      }
-    } else if (spec.category === 'thunderstorm' || spec.category === 'thunderstorm-hail') {
-      // Thunderstorms always have rain
-      if (spec.intensity === 'violent') {
-        rainIntensity = 3;
-      } else {
-        rainIntensity = 2;
-      }
+    } else if (
+      spec.category === 'rain-showers' ||
+      spec.category === 'thunderstorm' ||
+      spec.category === 'thunderstorm-hail'
+    ) {
+      rainIntensity = spec.intensity === 'violent' ? 3 : 2;
     }
 
     audio.setRainIntensity(rainIntensity);
@@ -405,7 +336,7 @@ function bootstrap(): void {
     const cfg = previewSettings;
     if (!cfg) return;
 
-    if (currentLocation && currentLocation.source !== 'preview') {
+    if (currentLocation) {
       ui.setLocationLabel(currentLocation.label);
     }
 
@@ -418,9 +349,7 @@ function bootstrap(): void {
       temperatureC: cfg.temperatureC,
       humidityPercent: spec.category === 'clear' ? 42 : 76,
       isDay: cfg.isDay,
-      precipitationMm: spec.particleDensity > 0.3 && spec.category !== 'fog' ? 4.2 : 0,
       weatherCode: cfg.code,
-      cloudCoverPercent: Math.round(spec.clouds * 100),
       windSpeedKmh: cfg.windSpeedKmh,
       windDirectionDeg: cfg.windDirectionDeg,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -438,7 +367,7 @@ function bootstrap(): void {
 
     effects.update(spec, skyState, snapshot.windSpeedKmh, snapshot.windDirectionDeg);
     
-    // Update audio for preview weather
+    currentSpec = spec;
     updateAudioForCurrentWeather();
   }
 
@@ -460,7 +389,7 @@ function bootstrap(): void {
     );
     const maxOffset = Math.max(0, Math.min(MAX_FORECAST_OFFSET, availableWindow.length - 1));
 
-    if (currentLocation && currentLocation.source !== 'preview') {
+    if (currentLocation) {
       ui.setLocationLabel(currentLocation.label);
     }
 
@@ -485,7 +414,7 @@ function bootstrap(): void {
       view.moonPosition,
     );
 
-    // Also pre-seed preview state with live values when not previewing so opening Settings feels natural
+    // Start the preview controls at the conditions currently on screen.
     ui.syncPreviewState({
       code: view.snapshot.weatherCode,
       temperatureC: view.snapshot.temperatureC,
@@ -495,7 +424,7 @@ function bootstrap(): void {
       hour: view.localHour,
     });
 
-    // Update audio for live/forecast weather
+    currentSpec = spec;
     updateAudioForCurrentWeather();
   }
 
@@ -520,13 +449,14 @@ function bootstrap(): void {
     }
 
     weatherRefreshTimer = window.setInterval(() => {
-      if (!previewSettings && currentLocation && currentLocation.source !== 'preview') {
+      if (!previewSettings && currentLocation) {
         void loadLocationWeather(currentLocation, true);
       }
     }, WEATHER_REFRESH_MS);
   }
 
   async function runCitySearch(rawQuery: string): Promise<void> {
+    searchController?.abort();
     const query = rawQuery.trim();
     if (query.length < 2) {
       ui.renderSearchResults([]);
@@ -534,7 +464,6 @@ function bootstrap(): void {
       return;
     }
 
-    searchController?.abort();
     searchController = new AbortController();
     ui.setSearchFeedback('Searching…');
     ui.renderSearchResults([]);
@@ -561,12 +490,27 @@ function bootstrap(): void {
     }
   }
 
+  function clearLocationWeather(): void {
+    activeFetchController?.abort();
+    if (weatherRefreshTimer !== null) {
+      window.clearInterval(weatherRefreshTimer);
+      weatherRefreshTimer = null;
+    }
+    liveForecast = null;
+    currentLocation = null;
+    currentSpec = mapWeatherCode(0, true);
+    updateAudioForCurrentWeather();
+    ui.clearWeatherReadout();
+    ui.hideModeBanner();
+    ui.syncTimeSlider(0, '', false, MAX_FORECAST_OFFSET);
+  }
+
   async function loadLocationWeather(
     location: ResolvedLocation,
     isBackgroundRefresh = false,
   ): Promise<void> {
-    currentLocation = location;
     activeFetchController?.abort();
+    currentLocation = location;
     const controller = new AbortController();
     activeFetchController = controller;
 
@@ -594,13 +538,13 @@ function bootstrap(): void {
 
       ui.hideStatus();
       liveForecast = forecast;
-      currentLocation = { ...location, timezone: forecast.current.timezone };
+      currentLocation = { ...currentLocation, timezone: forecast.current.timezone };
       if (!previewSettings) {
         renderLive();
       }
       scheduleWeatherRefresh();
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (controller.signal.aborted) return;
 
       const message =
         err instanceof ApiError
@@ -620,28 +564,26 @@ function bootstrap(): void {
   }
 
   async function detectBrowserLocation(): Promise<void> {
+    const request = ++locationRequest;
+    clearLocationWeather();
     ui.setLocationLabel('Locating…');
     ui.showStatus({ message: 'Requesting your location…' });
 
     const outcome = await requestBrowserLocation();
+    if (request !== locationRequest) return;
     if (outcome.status === 'granted') {
       const coords = outcome.coords;
       const provisional: ResolvedLocation = {
         ...coords,
         label: 'Your location',
-        source: 'geolocation',
       };
 
       const weatherPromise = loadLocationWeather(provisional);
-      const labelPromise = resolveLocationLabel(coords);
-
-      const resolvedLabel = await labelPromise;
+      const resolvedLabel = await resolveLocationLabel(coords);
       if (
         !previewSettings &&
-        currentLocation &&
-        currentLocation.source === 'geolocation' &&
-        Math.abs(currentLocation.latitude - coords.latitude) < 0.001 &&
-        Math.abs(currentLocation.longitude - coords.longitude) < 0.001
+        request === locationRequest &&
+        currentLocation
       ) {
         currentLocation = { ...currentLocation, label: resolvedLabel };
         ui.setLocationLabel(resolvedLabel);
@@ -683,7 +625,6 @@ function bootstrap(): void {
     ui.openSearch(true);
   }
 
-  // Pause audio when tab is hidden, resume when visible
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       audio.pause();
@@ -703,12 +644,12 @@ function bootstrap(): void {
   });
 
   window.addEventListener('online', () => {
-    if (!previewSettings && currentLocation && currentLocation.source !== 'preview') {
+    if (!previewSettings && currentLocation) {
       void loadLocationWeather(currentLocation);
     }
   });
 
-  // Update greeting and clock every minute
+  // Keep the clock and greeting current between weather updates.
   renderCurrentState();
   window.setInterval(() => {
     if (!previewSettings) {

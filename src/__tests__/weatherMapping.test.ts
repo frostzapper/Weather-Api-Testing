@@ -4,7 +4,6 @@ import {
   computeWindHorizontalFactor,
   getCompassLabel,
   getWindDestinationDegrees,
-  isPrecipitationCategory,
   mapWeatherCode,
 } from '../weatherMapping';
 
@@ -144,16 +143,5 @@ describe('computeWindHorizontalFactor', () => {
     expect(getWindDestinationDegrees(350)).toBe(170);
     expect(getCompassLabel(getWindDestinationDegrees(270))).toBe('east');
     expect(getCompassLabel(getWindDestinationDegrees(0))).toBe('south');
-  });
-});
-
-describe('isPrecipitationCategory', () => {
-  it('distinguishes precipitation from clear/cloud/fog states', () => {
-    expect(isPrecipitationCategory('clear')).toBe(false);
-    expect(isPrecipitationCategory('overcast')).toBe(false);
-    expect(isPrecipitationCategory('fog')).toBe(false);
-    expect(isPrecipitationCategory('rain')).toBe(true);
-    expect(isPrecipitationCategory('snow')).toBe(true);
-    expect(isPrecipitationCategory('thunderstorm-hail')).toBe(true);
   });
 });

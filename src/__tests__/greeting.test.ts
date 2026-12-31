@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  getGreetingForDate,
   getGreetingForHour,
   getHourInTimezone,
   isDaytimeHour,
@@ -49,16 +48,16 @@ describe('getGreetingForHour', () => {
   });
 });
 
-describe('getGreetingForDate & timezone handling', () => {
+describe('timezone handling', () => {
   it('resolves exact minute boundaries in UTC', () => {
-    expect(getGreetingForDate(new Date('2026-06-15T04:59:59Z'), 'UTC')).toBe('Good night');
-    expect(getGreetingForDate(new Date('2026-06-15T05:00:00Z'), 'UTC')).toBe('Good morning');
-    expect(getGreetingForDate(new Date('2026-06-15T11:59:59Z'), 'UTC')).toBe('Good morning');
-    expect(getGreetingForDate(new Date('2026-06-15T12:00:00Z'), 'UTC')).toBe('Good afternoon');
-    expect(getGreetingForDate(new Date('2026-06-15T16:59:59Z'), 'UTC')).toBe('Good afternoon');
-    expect(getGreetingForDate(new Date('2026-06-15T17:00:00Z'), 'UTC')).toBe('Good evening');
-    expect(getGreetingForDate(new Date('2026-06-15T20:59:59Z'), 'UTC')).toBe('Good evening');
-    expect(getGreetingForDate(new Date('2026-06-15T21:00:00Z'), 'UTC')).toBe('Good night');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T04:59:59Z'), 'UTC'))).toBe('Good night');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T05:00:00Z'), 'UTC'))).toBe('Good morning');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T11:59:59Z'), 'UTC'))).toBe('Good morning');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T12:00:00Z'), 'UTC'))).toBe('Good afternoon');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T16:59:59Z'), 'UTC'))).toBe('Good afternoon');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T17:00:00Z'), 'UTC'))).toBe('Good evening');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T20:59:59Z'), 'UTC'))).toBe('Good evening');
+    expect(getGreetingForHour(getHourInTimezone(new Date('2026-06-15T21:00:00Z'), 'UTC'))).toBe('Good night');
   });
 
   it('respects the displayed location timezone', () => {
@@ -68,17 +67,17 @@ describe('getGreetingForDate & timezone handling', () => {
     // - 19:00 previous day in America/Los_Angeles (UTC-8, Good evening)
     const instant = new Date('2026-01-15T03:00:00Z');
     expect(getHourInTimezone(instant, 'UTC')).toBe(3);
-    expect(getGreetingForDate(instant, 'UTC')).toBe('Good night');
+    expect(getGreetingForHour(getHourInTimezone(instant, 'UTC'))).toBe('Good night');
     expect(getHourInTimezone(instant, 'Asia/Tokyo')).toBe(12);
-    expect(getGreetingForDate(instant, 'Asia/Tokyo')).toBe('Good afternoon');
+    expect(getGreetingForHour(getHourInTimezone(instant, 'Asia/Tokyo'))).toBe('Good afternoon');
     expect(getHourInTimezone(instant, 'America/Los_Angeles')).toBe(19);
-    expect(getGreetingForDate(instant, 'America/Los_Angeles')).toBe('Good evening');
+    expect(getGreetingForHour(getHourInTimezone(instant, 'America/Los_Angeles'))).toBe('Good evening');
   });
 
   it('handles midnight (00:xx) properly without returning 24', () => {
     const midnightUtc = new Date('2026-06-15T00:15:00Z');
     expect(getHourInTimezone(midnightUtc, 'UTC')).toBe(0);
-    expect(getGreetingForDate(midnightUtc, 'UTC')).toBe('Good night');
+    expect(getGreetingForHour(getHourInTimezone(midnightUtc, 'UTC'))).toBe('Good night');
   });
 
   it('falls back safely when timezone is invalid', () => {

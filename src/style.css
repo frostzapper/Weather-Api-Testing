@@ -52,7 +52,7 @@ html[data-sky-ink='light'] {
     outline-color: var(--accent);
   }
 
-  /* Subtle, soft lightning flash overlay (never harsh, never rapid) */
+  /* Lightning overlay */
   #weather-backdrop::after {
     content: '';
     position: absolute;
@@ -79,7 +79,7 @@ html[data-sky-ink='light'] {
     transition: color 500ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  /* Borderless, unboxed buttons that blend naturally into any sky */
+  /* Buttons */
   .ambient-btn {
     border: 0;
     background: transparent;
@@ -89,7 +89,7 @@ html[data-sky-ink='light'] {
     transition: background-color 150ms ease-out, opacity 150ms ease-out, color 500ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  /* Temperature button with content transition */
+  /* Temperature transition */
   #temperature-button {
     transition: background-color 150ms ease-out, opacity 150ms ease-out, color 500ms cubic-bezier(0.2, 0, 0, 1), transform 180ms ease-out;
   }
@@ -112,7 +112,7 @@ html[data-sky-ink='light'] {
     cursor: not-allowed;
   }
 
-  /* Soft translucent popovers (no heavy borders, high contrast on every sky) */
+  /* Popovers */
   .ambient-panel {
     background-color: var(--panel-bg);
     color: var(--ink);
@@ -152,7 +152,7 @@ html[data-sky-ink='light'] {
     color: #f5f7fa;
   }
 
-  /* Remove white outline from select dropdown */
+  /* Remove the default outline from the dropdown */
   select.ambient-input {
     outline: none;
   }
@@ -162,7 +162,7 @@ html[data-sky-ink='light'] {
     outline-offset: 1px;
   }
 
-  /* Minimal monochrome range slider */
+  /* Forecast slider */
   .ambient-slider {
     -webkit-appearance: none;
     appearance: none;
@@ -213,7 +213,7 @@ html[data-sky-ink='light'] {
     border: 0;
   }
 
-  /* Location Pill: Collapsible UI */
+  /* Collapsible location button */
   .location-pill {
     overflow: hidden;
     transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
@@ -240,7 +240,7 @@ html[data-sky-ink='light'] {
   }
 }
 
-/* Idle fade behavior - fade controls after 3s of inactivity */
+/* Fade inactive controls after three seconds */
 body.idle-fade #location-toggle,
 body.idle-fade #time-slider-toggle,
 body.idle-fade #settings-toggle,
@@ -262,7 +262,7 @@ body.idle-fade #temperature-button:focus-visible {
   transition: opacity 150ms ease-out;
 }
 
-/* Never fade when panels are open or controls are expanded */
+/* Keep controls visible while panels are open */
 body.idle-fade #location-toggle[data-pill-expanded='true'],
 body.idle-fade #time-slider-toggle[aria-expanded='true'],
 body.idle-fade #settings-toggle[aria-expanded='true'] {
@@ -292,7 +292,7 @@ body.idle-fade #settings-toggle[aria-expanded='true'] {
     transition: none !important;
   }
 
-Verify th  /* Disable idle fade entirely for reduced motion - keep controls at full opacity */
+Verify th  /* Keep controls visible when reduced motion is enabled */
   body.idle-fade #location-toggle,
   body.idle-fade #time-slider-toggle,
   body.idle-fade #settings-toggle,
